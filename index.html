@@ -1741,16 +1741,39 @@
         lGrip.rotation.x = -0.24;
         laser.add(capPack, lGrip);
 
-        // Длинный оптический прицел (центр на y = 0.105)
+        // Длинный оптический прицел с полой трубкой и полупрозрачным стеклом (центр на y = 0.105)
+        const scopeTubeMat = new THREE.MeshStandardMaterial({
+          color: 0x1b2026,
+          metalness: 0.82,
+          roughness: 0.28,
+          side: THREE.DoubleSide
+        });
+        const laserLensMat = new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          metalness: 0.1,
+          roughness: 0.05,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+
         const lScopeMount = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.034, 0.15), gunMetal);
         lScopeMount.position.set(0, 0.070, 0.0);
-        const lScopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.020, 0.24, 12), gunMetal);
+
+        const lScopeTube = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.026, 0.022, 0.22, 16, 1, true),
+          scopeTubeMat
+        );
         lScopeTube.rotation.x = Math.PI / 2;
         lScopeTube.position.set(0, 0.105, -0.02);
-        const lScopeLens = new THREE.Mesh(new THREE.CircleGeometry(0.018, 12), lensMat);
-        lScopeLens.position.set(0, 0.105, 0.101);
-        const lReticle = new THREE.Mesh(new THREE.SphereGeometry(0.0025, 6, 6), railGlowMat);
-        lReticle.position.set(0, 0.105, 0.098);
+
+        const lScopeLens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 16), laserLensMat);
+        lScopeLens.position.set(0, 0.105, 0.088);
+
+        const lReticle = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 6, 6), railGlowMat);
+        lReticle.position.set(0, 0.105, 0.086);
+
         laser.add(lScopeMount, lScopeTube, lScopeLens, lReticle);
 
         const lMuzzle = new THREE.Object3D();
@@ -2115,6 +2138,7 @@
       }
 
       setSpawn(x, y, z, yaw = 0) {
+        this.hp = this.maxHp;
         this.spawnPos.set(x, y, z);
         this.yaw = yaw;
         this.pitch = 0;
@@ -2700,11 +2724,31 @@
         }
       }
 
-      spawnWave(wave, shootableList) {
+      spawnWave(wave, shootableList, playerPos = null) {
         this.clear(shootableList);
         const count = Math.min(6, 3 + Math.floor(wave / 2));
+
+        // Перемешиваем точки спавна алгоритмом Фишера — Йетса
+        const candidates = [...this.spawnPoints];
+        for (let i = candidates.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+        }
+
+        // Приоритет точкам на расстоянии от 14 м от игрока
+        let selected = candidates;
+        if (playerPos) {
+          const far = candidates.filter(p =>
+            Math.hypot(p.x - playerPos.x, p.z - playerPos.z) >= 14
+          );
+          const near = candidates.filter(p =>
+            Math.hypot(p.x - playerPos.x, p.z - playerPos.z) < 14
+          );
+          selected = [...far, ...near];
+        }
+
         for (let i = 0; i < count; i++) {
-          const pos = this.spawnPoints[i % this.spawnPoints.length];
+          const pos = selected[i % selected.length];
           const enemy = this._createEnemy(pos, wave);
           this.enemies.push(enemy);
           for (const hm of enemy.hitMeshes) {
@@ -3424,7 +3468,7 @@
         this.pickupManager.spawnAmmoBox();
         this.pickupManager.spawnAmmoBox();
 
-        this.enemyManager.spawnWave(this.wave, this.shootableMeshes);
+        this.enemyManager.spawnWave(this.wave, this.shootableMeshes, this.player.body.position);
         this._updateHUD();
       }
 
@@ -4103,7 +4147,7 @@
           clearTimeout(this._waveTimer);
           this._waveTimer = setTimeout(() => {
             if (!this.isGameOver) {
-              this.enemyManager.spawnWave(this.wave, this.shootableMeshes);
+              this.enemyManager.spawnWave(this.wave, this.shootableMeshes, this.player.body.position);
               this._updateHUD();
             }
           }, 1800);
@@ -4226,6 +4270,7 @@
         clearTimeout(this._waveTimer);
         this.loadMap(this.currentMapId);
         document.getElementById('gameover-overlay').classList.add('hidden');
+        document.getElementById('menu-overlay').classList.add('hidden');
         this.resumeGame();
       }
 
