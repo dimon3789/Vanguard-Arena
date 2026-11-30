@@ -3,10 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>VANGUARD ARENA — Quake 3D FPS</title>
+  <title>VANGUARD ARENA — 3D FPS</title>
 
-  <!-- Yandex Games SDK v2 (безопасно игнорируется при локальном запуске) -->
-  <script src="https://yandex.ru/games/sdk/v2"></script>
+  <!-- VK Bridge SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+  <script>
+    try {
+      if (window.vkBridge) {
+        window.vkBridge.send('VKWebAppInit').catch(() => {});
+      }
+    } catch (e) {}
+  </script>
 
   <!-- Import Map для Three.js и Cannon-es -->
   <script type="importmap">
@@ -509,7 +516,6 @@
   <div id="menu-overlay" class="overlay">
     <div class="card">
       <h1 id="menu-title">VANGUARD ARENA</h1>
-      <p id="menu-subtitle">Quake 3 Arena движение, 5 карт, джамп-пады, аптечки, боеприпасы и Ракетница</p>
 
       <div class="map-section-title">Выберите арену:</div>
       <div class="map-grid" id="map-selector">
@@ -587,36 +593,57 @@
     const ARENA_HALF = ARENA_SIZE / 2;
 
     // =========================================================================
-    // 2. ОБЕРТКА YANDEX GAMES SDK
+    // 2. ОБЕРТКА VK BRIDGE SDK
     // =========================================================================
-    class YandexSDKWrapper {
+    class VKSDKWrapper {
       constructor() {
-        this.ysdk = null;
+        this.bridge = window.vkBridge || null;
+        this.isVK = false;
         this.isMobile = false;
         this.onPauseCallback = null;
         this.onResumeCallback = null;
       }
 
       async init() {
+        const params = new URLSearchParams(window.location.search);
+        const vkPlatform = params.get('vk_platform') || '';
         const uaMobile = /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
         const touchCapable = ('ontouchstart' in window && navigator.maxTouchPoints > 0 && window.innerWidth <= 1024);
-        this.isMobile = uaMobile || touchCapable;
 
-        if (typeof window.YaGames !== 'undefined') {
+        if (vkPlatform.includes('mobile')) {
+          this.isMobile = true;
+        } else if (vkPlatform === 'desktop_web') {
+          this.isMobile = false;
+        } else {
+          this.isMobile = uaMobile || touchCapable;
+        }
+
+        const embedded = Boolean(
+          this.bridge && (
+            (typeof this.bridge.isEmbedded === 'function' && this.bridge.isEmbedded()) ||
+            params.has('vk_app_id') ||
+            params.has('vk_platform')
+          )
+        );
+        this.isVK = embedded;
+
+        if (this.bridge && this.isVK) {
           try {
-            this.ysdk = await window.YaGames.init();
-            const devType = this.ysdk.deviceInfo?.type;
-            if (devType === 'mobile' || devType === 'tablet') {
-              this.isMobile = true;
-            } else if (devType === 'desktop') {
-              this.isMobile = false;
-            }
-            if (typeof this.ysdk.on === 'function') {
-              this.ysdk.on('game_api_pause', () => this.onPauseCallback?.());
-              this.ysdk.on('game_api_resume', () => this.onResumeCallback?.());
-            }
+            // Таймаут 1000 мс гарантирует, что инициализация игры никогда не зависнет
+            await Promise.race([
+              this.bridge.send('VKWebAppInit'),
+              new Promise((resolve) => setTimeout(resolve, 1000))
+            ]);
+            this.bridge.subscribe((e) => {
+              if (!e.detail) return;
+              if (e.detail.type === 'VKWebAppViewHide') {
+                this.onPauseCallback?.();
+              } else if (e.detail.type === 'VKWebAppViewRestore') {
+                this.onResumeCallback?.();
+              }
+            });
           } catch (err) {
-            console.warn('[YSDK] Запуск в автономном режиме:', err.message);
+            console.warn('[VK Bridge] Ошибка инициализации:', err);
           }
         }
 
@@ -626,11 +653,11 @@
       }
 
       gameReady() {
-        try { this.ysdk?.features?.LoadingAPI?.ready(); } catch (e) {}
+        // VKWebAppInit уже вызван
       }
 
       showFullscreenAdv(onFinished) {
-        if (!this.ysdk?.adv?.showFullscreenAdv) {
+        if (!this.bridge || !this.isVK) {
           onFinished?.();
           return;
         }
@@ -642,13 +669,11 @@
           this.onResumeCallback?.();
           onFinished?.();
         };
-        try {
-          this.ysdk.adv.showFullscreenAdv({
-            callbacks: { onClose: () => done(), onError: () => done() }
-          });
-        } catch (e) {
-          done();
-        }
+        const safetyTimer = setTimeout(done, 5000);
+        this.bridge
+          .send('VKWebAppShowNativeAds', { ad_format: 'interstitial' })
+          .then(() => { clearTimeout(safetyTimer); done(); })
+          .catch(() => { clearTimeout(safetyTimer); done(); });
       }
     }
 
@@ -3055,7 +3080,7 @@
     // =========================================================================
     class GameEngine {
       constructor() {
-        this.sdk = new YandexSDKWrapper();
+        this.sdk = new VKSDKWrapper();
         this.audio = new AudioSynthesizer();
         this.canvas = document.getElementById('game-canvas');
 
