@@ -6,13 +6,59 @@
   <title>VANGUARD ARENA — 3D FPS</title>
 
   <!-- VK Bridge SDK -->
-  <script src="https://cdn.jsdelivr.net/npm/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@vkontakte/vk-bridge@2/dist/browser.min.js"></script>
   <script>
+    window.__gameBooted = false;
     try {
       if (window.vkBridge) {
-        window.vkBridge.send('VKWebAppInit').catch(() => {});
+        window.vkBridge.send('VKWebAppInit').catch(function () {});
       }
     } catch (e) {}
+
+    // Заглушка с описанием ошибки (требования VK: корректная обработка ошибок загрузки и неподдерживаемых устройств)
+    window.__showFatal = function (title, text, canReload) {
+      var show = function () {
+        if (window.__gameBooted) return;
+        var el = document.getElementById('fatal-overlay');
+        if (!el) return;
+        document.getElementById('fatal-title').textContent = title;
+        document.getElementById('fatal-text').textContent = text;
+        document.getElementById('fatal-reload').style.display = canReload === false ? 'none' : 'block';
+        el.style.display = 'flex';
+        var ld = document.getElementById('loader-overlay');
+        if (ld) ld.classList.add('hidden');
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+      else show();
+    };
+    window.__hideFatal = function () {
+      var el = document.getElementById('fatal-overlay');
+      if (el) el.style.display = 'none';
+    };
+
+    (function () {
+      var unsupported = false;
+      try {
+        var c = document.createElement('canvas');
+        var gl = c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl');
+        if (!gl) {
+          unsupported = true;
+        } else {
+          var ext = gl.getExtension && gl.getExtension('WEBGL_lose_context');
+          if (ext) ext.loseContext();
+        }
+      } catch (e) { unsupported = true; }
+      if (window.HTMLScriptElement && HTMLScriptElement.supports && !HTMLScriptElement.supports('importmap')) {
+        unsupported = true;
+      }
+      if (unsupported) {
+        window.__showFatal('Устройство не поддерживается', 'Для игры нужен браузер с поддержкой WebGL. Обновите приложение ВКонтакте или браузер либо запустите игру на другом устройстве.', false);
+      } else {
+        setTimeout(function () {
+          window.__showFatal('Не удалось загрузить игру', 'Игра загружается слишком долго. Проверьте подключение к интернету и обновите страницу.', true);
+        }, 25000);
+      }
+    })();
   </script>
 
   <!-- Import Map для Three.js и Cannon-es -->
@@ -56,7 +102,10 @@
     /* HUD */
     #hud {
       position: fixed;
-      inset: 0;
+      top: env(safe-area-inset-top, 0px);
+      right: env(safe-area-inset-right, 0px);
+      bottom: env(safe-area-inset-bottom, 0px);
+      left: env(safe-area-inset-left, 0px);
       pointer-events: none;
       z-index: 10;
       display: none;
@@ -262,13 +311,16 @@
     /* Мобильное управление */
     #touch-controls {
       position: fixed;
-      inset: 0;
+      top: env(safe-area-inset-top, 0px);
+      right: env(safe-area-inset-right, 0px);
+      bottom: env(safe-area-inset-bottom, 0px);
+      left: env(safe-area-inset-left, 0px);
       z-index: 15;
       pointer-events: none;
       display: none;
     }
     #joystick-base {
-      position: absolute;
+      position: fixed;
       width: 116px;
       height: 116px;
       border-radius: 50%;
@@ -460,6 +512,73 @@
     @media (orientation: portrait) and (max-width: 900px) {
       body.is-mobile #rotate-overlay { display: flex; }
     }
+
+    /* ===== Дополнения для модерации VK ===== */
+    .hidden { display: none !important; }
+
+    /* Меню: прокрутка на маленьких экранах (в т.ч. сенсорная) */
+    .overlay { justify-content: flex-start; touch-action: pan-y; }
+    .overlay > .card { margin: auto; }
+    @media (max-height: 520px) {
+      .card { padding: 12px 16px; }
+      .card h1 { font-size: 20px; }
+      .card p { margin-bottom: 8px; }
+      .controls-hint { font-size: 11px; padding: 6px 8px; margin-bottom: 8px; }
+      .map-btn { padding: 6px 8px; }
+    }
+
+    /* Индикатор загрузки и заглушка ошибки */
+    #loader-overlay {
+      position: fixed; inset: 0; z-index: 60; background: #020617;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    }
+    .spinner {
+      width: 46px; height: 46px; border-radius: 50%;
+      border: 4px solid rgba(255, 255, 255, 0.15); border-top-color: #38bdf8;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loader-text { font-size: 14px; color: #94a3b8; letter-spacing: 1px; }
+    #fatal-overlay {
+      position: fixed; inset: 0; z-index: 70; background: #020617;
+      display: none; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 24px; gap: 12px;
+    }
+    #fatal-overlay h2 { font-size: 20px; }
+    #fatal-overlay p { color: #94a3b8; font-size: 14px; max-width: 420px; line-height: 1.5; }
+    #fatal-overlay button { margin-top: 8px; max-width: 260px; }
+
+    /* Кнопка звука в HUD (смартфон) */
+    #sound-btn {
+      position: absolute; top: 14px; right: 64px; width: 42px; height: 42px; border-radius: 10px;
+      background: rgba(15, 23, 42, 0.65); border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #fff; font-size: 18px; pointer-events: auto; display: none;
+      align-items: center; justify-content: center;
+    }
+    body.is-mobile #sound-btn { display: flex; }
+
+    /* Вторичные кнопки, бейдж возраста, рекорд */
+    .btn-secondary {
+      padding: 10px 16px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(15, 23, 42, 0.75); color: #e2e8f0; font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .btn-secondary:hover { border-color: #38bdf8; }
+    .btn-secondary:disabled, .btn-primary:disabled { opacity: 0.5; cursor: default; }
+    .btn-reward { background: linear-gradient(135deg, #16a34a, #15803d); }
+    .pause-extra { display: flex; gap: 8px; margin-top: 10px; }
+    .pause-extra .btn-secondary { flex: 1; }
+    .stack { display: flex; flex-direction: column; gap: 8px; }
+    .age-badge {
+      display: inline-block; padding: 2px 8px; border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 6px; font-size: 12px; font-weight: 700; color: #cbd5e1; margin-bottom: 8px;
+    }
+    .best-line { font-size: 12px; color: #facc15; margin-bottom: 8px; font-weight: 700; min-height: 14px; }
+    .note { color: #facc15; font-size: 12px; min-height: 16px; margin-bottom: 8px; }
+
+    /* Мобильный HUD */
+    body.is-mobile #top-bar { top: 8px; font-size: 11px; gap: 10px; padding: 5px 10px; }
+    body.is-mobile #top-bar span:first-child { display: none; }
+    #btn-aim, #btn-reload, #btn-weapon, #btn-jump { font-size: 10px; }
   </style>
 </head>
 <body>
@@ -478,6 +597,7 @@
     </div>
 
     <button id="mobile-pause-btn">II</button>
+    <button id="sound-btn" aria-label="Звук">🔊</button>
 
     <div id="crosshair">
       <div class="ch-line ch-top"></div>
@@ -507,8 +627,8 @@
     <div id="joystick-base"><div id="joystick-knob"></div></div>
     <div id="btn-fire" class="touch-btn">ОГОНЬ</div>
     <div id="btn-jump" class="touch-btn">ПРЫЖ</div>
-    <div id="btn-reload" class="touch-btn">R</div>
-    <div id="btn-aim" class="touch-btn">ADS</div>
+    <div id="btn-reload" class="touch-btn">ПЕРЕЗ</div>
+    <div id="btn-aim" class="touch-btn">ПРИЦЕЛ</div>
     <div id="btn-weapon" class="touch-btn">ОРУЖ</div>
   </div>
 
@@ -516,6 +636,8 @@
   <div id="menu-overlay" class="overlay">
     <div class="card">
       <h1 id="menu-title">VANGUARD ARENA</h1>
+      <div class="age-badge">12+ · стилизованные бои с роботами</div>
+      <div id="best-line" class="best-line"></div>
 
       <div class="map-section-title">Выберите арену:</div>
       <div class="map-grid" id="map-selector">
@@ -541,15 +663,26 @@
         </button>
       </div>
 
+      <div class="controls-hint" style="margin-bottom:8px">
+        <b>Цель:</b> уничтожайте боевых роботов и переживайте волны — каждая следующая сильнее. Собирайте <b>аптечки</b> (+35 здоровья) и <b>ящики с патронами</b>, используйте <b>джамп-пады</b> и взрывающиеся бочки. Попадание в голову наносит двойной урон.
+      </div>
       <div class="controls-hint">
-        <b>ПК:</b> WASD — движение, <b>Space + A/D + мышь</b> — распрыжка (Bunny-Hop), C — присед, ЛКМ — огонь, ПКМ — прицел, R — перезарядка, <b>Колесико / 1–5</b> — смена оружия (<b>[5] Ракетница</b> поддерживает Rocket Jump).<br>
-        <b>Смартфон:</b> Левая часть — джойстик, правая — обзор, кнопки справа — огонь, прыжок, прицел и смена оружия.
+        <b>ПК:</b> WASD — движение, <b>Space + A/D + мышь</b> — распрыжка (набор скорости), C — присед, ЛКМ — огонь, ПКМ — прицел, R — перезарядка, <b>Колесико / 1–5</b> — смена оружия (<b>[5] Ракетница</b> позволяет делать «ракетный прыжок»), <b>M</b> — звук, <b>Esc / P</b> — пауза.<br>
+        <b>Смартфон:</b> Левая часть — джойстик, правая — обзор, кнопки справа — огонь, прыжок, прицел и смена оружия, значок звука вверху — включить или выключить звук.
       </div>
       <div class="settings-row">
         <label for="sens-slider">Чувствительность:</label>
         <input id="sens-slider" type="range" min="0.4" max="2.5" step="0.1" value="1.0" />
       </div>
+      <div class="settings-row">
+        <span>Звук:</span>
+        <button id="btn-sound" class="btn-secondary" type="button">ВКЛ</button>
+      </div>
       <button id="btn-play" class="btn-primary">ИГРАТЬ</button>
+      <div id="pause-extra" class="pause-extra hidden">
+        <button id="btn-pause-restart" class="btn-secondary" type="button">Начать заново</button>
+        <button id="btn-to-menu" class="btn-secondary" type="button">В главное меню</button>
+      </div>
     </div>
   </div>
 
@@ -558,7 +691,13 @@
     <div class="card">
       <h1>БОЙ ОКОНЧЕН</h1>
       <p id="gameover-stats">Счет: 0 | Волна: 1</p>
-      <button id="btn-restart" class="btn-primary">ИГРАТЬ СНОВА</button>
+      <p id="gameover-note" class="note"></p>
+      <div class="stack">
+        <button id="btn-revive" class="btn-primary btn-reward hidden" type="button">ПРОДОЛЖИТЬ БОЙ (СМОТРЕТЬ РЕКЛАМУ)</button>
+        <button id="btn-restart" class="btn-primary">ИГРАТЬ СНОВА</button>
+        <button id="btn-share" class="btn-secondary hidden" type="button">Поделиться результатом</button>
+        <button id="btn-gameover-menu" class="btn-secondary" type="button">В главное меню</button>
+      </div>
     </div>
   </div>
 
@@ -569,7 +708,14 @@
     <p style="color:#94a3b8; margin-top:8px;">Для комфортной стрельбы используйте альбомный режим (Landscape)</p>
   </div>
 
-  <script type="module">
+  <div id="loader-overlay"><div class="spinner"></div><div id="loader-text">Загрузка…</div></div>
+  <div id="fatal-overlay">
+    <h2 id="fatal-title">Не удалось загрузить игру</h2>
+    <p id="fatal-text"></p>
+    <button id="fatal-reload" class="btn-primary" type="button" onclick="location.reload()">ОБНОВИТЬ</button>
+  </div>
+
+  <script type="module" onerror="window.__showFatal('Не удалось загрузить игру', 'Не удалось загрузить игровые библиотеки. Проверьте подключение к интернету и обновите страницу.', true)">
     import * as THREE from 'three';
     import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
     import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -602,6 +748,7 @@
         this.isMobile = false;
         this.onPauseCallback = null;
         this.onResumeCallback = null;
+        this.lastAdTime = 0;
       }
 
       async init() {
@@ -629,11 +776,7 @@
 
         if (this.bridge && this.isVK) {
           try {
-            // Таймаут 1000 мс гарантирует, что инициализация игры никогда не зависнет
-            await Promise.race([
-              this.bridge.send('VKWebAppInit'),
-              new Promise((resolve) => setTimeout(resolve, 1000))
-            ]);
+            // VKWebAppInit уже отправлен в <head>; здесь только подписка на события
             this.bridge.subscribe((e) => {
               if (!e.detail) return;
               if (e.detail.type === 'VKWebAppViewHide') {
@@ -649,6 +792,7 @@
 
         document.addEventListener('visibilitychange', () => {
           if (document.hidden) this.onPauseCallback?.();
+          else this.onResumeCallback?.();
         });
       }
 
@@ -656,24 +800,89 @@
         // VKWebAppInit уже вызван
       }
 
+      // Межстраничная реклама: только по явному переходу (рестарт), не чаще раза в 30 секунд
       showFullscreenAdv(onFinished) {
-        if (!this.bridge || !this.isVK) {
+        if (!this.bridge || !this.isVK || Date.now() - this.lastAdTime < 30000) {
           onFinished?.();
           return;
         }
-        this.onPauseCallback?.();
         let finished = false;
+        let safetyTimer = null;
         const done = () => {
           if (finished) return;
           finished = true;
+          clearTimeout(safetyTimer);
           this.onResumeCallback?.();
           onFinished?.();
         };
-        const safetyTimer = setTimeout(done, 5000);
+        safetyTimer = setTimeout(done, 8000);
+        this.onPauseCallback?.();
         this.bridge
-          .send('VKWebAppShowNativeAds', { ad_format: 'interstitial' })
-          .then(() => { clearTimeout(safetyTimer); done(); })
-          .catch(() => { clearTimeout(safetyTimer); done(); });
+          .send('VKWebAppCheckNativeAds', { ad_format: 'interstitial' })
+          .then((d) => (d && d.result ? this.bridge.send('VKWebAppShowNativeAds', { ad_format: 'interstitial' }) : null))
+          .then((r) => { if (r && r.result) this.lastAdTime = Date.now(); })
+          .catch(() => {})
+          .then(done);
+      }
+
+      canShowRewarded() {
+        if (!this.bridge || !this.isVK) return Promise.resolve(false);
+        return this.bridge
+          .send('VKWebAppCheckNativeAds', { ad_format: 'reward' })
+          .then((d) => !!(d && d.result))
+          .catch(() => false);
+      }
+
+      // Реклама с наградой: только по нажатию кнопки игроком
+      showRewardedAdv() {
+        return new Promise((resolve) => {
+          if (!this.bridge || !this.isVK) { resolve(false); return; }
+          let settled = false;
+          let timer = null;
+          const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (ok) this.lastAdTime = Date.now();
+            this.onResumeCallback?.();
+            resolve(ok);
+          };
+          timer = setTimeout(() => finish(false), 120000);
+          this.onPauseCallback?.();
+          this.bridge
+            .send('VKWebAppCheckNativeAds', { ad_format: 'reward' })
+            .then((d) => (d && d.result ? this.bridge.send('VKWebAppShowNativeAds', { ad_format: 'reward' }) : null))
+            .then((r) => finish(!!(r && r.result)))
+            .catch(() => finish(false));
+        });
+      }
+
+      // Сохранение прогресса (VK Storage + localStorage как запасной вариант)
+      async storageGet(key) {
+        try {
+          if (this.bridge && this.isVK) {
+            const r = await this.bridge.send('VKWebAppStorageGet', { keys: [key] });
+            const item = r && r.keys ? r.keys.find((k) => k.key === key) : null;
+            if (item && item.value !== '') return item.value;
+          }
+        } catch (e) {}
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+      }
+
+      async storageSet(key, value) {
+        try { localStorage.setItem(key, String(value)); } catch (e) {}
+        try {
+          if (this.bridge && this.isVK) {
+            await this.bridge.send('VKWebAppStorageSet', { key, value: String(value) });
+          }
+        } catch (e) {}
+      }
+
+      share() {
+        if (!this.bridge || !this.isVK) return Promise.resolve();
+        const appId = new URLSearchParams(window.location.search).get('vk_app_id');
+        const payload = appId ? { link: `https://vk.com/app${appId}` } : {};
+        return this.bridge.send('VKWebAppShare', payload).catch(() => {});
       }
     }
 
@@ -699,11 +908,25 @@
         }
       }
 
-      setMuted(mute) {
-        this.muted = mute;
+      // Системная пауза звука (сворачивание, реклама, VKWebAppViewHide)
+      setMuted(mute) { this.setSystemMuted(mute); }
+
+      setSystemMuted(mute) {
+        this.systemMuted = !!mute;
+        this._apply();
+      }
+
+      // Выбор игрока (кнопка / клавиша M)
+      setUserMuted(mute) {
+        this.userMuted = !!mute;
+        this._apply();
+      }
+
+      _apply() {
+        this.muted = !!(this.userMuted || this.systemMuted);
         if (!this.ctx) return;
-        if (mute && this.ctx.state === 'running') this.ctx.suspend();
-        else if (!mute && this.ctx.state === 'suspended') this.ctx.resume();
+        if (this.muted && this.ctx.state === 'running') this.ctx.suspend();
+        else if (!this.muted && this.ctx.state === 'suspended') this.ctx.resume();
       }
 
       _createNoiseBuffer() {
@@ -1050,7 +1273,7 @@
         ctx.fillStyle = '#111827';
         ctx.font = 'bold 26px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('HAZARD', 128, 137);
+        ctx.fillText('ОПАСНО', 128, 137);
 
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
@@ -1072,7 +1295,7 @@
         ctx.fillStyle = '#111827';
         ctx.font = 'bold 34px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('AMMO', 128, 140);
+        ctx.fillText('ПАТРОНЫ', 128, 140);
         const tex = new THREE.CanvasTexture(canvas);
         tex.colorSpace = THREE.SRGBColorSpace;
         return tex;
@@ -1339,7 +1562,7 @@
           },
           {
             id: 'laser',
-            name: '[4] ЛАЗЕР (RAILGUN)',
+            name: '[4] ЛАЗЕР (РЕЙЛГАН)',
             auto: false,
             melee: false,
             laser: true,
@@ -1433,7 +1656,7 @@
         this.models = [];
 
         // =====================================================================
-        // 1. РЕАЛИСТИЧНЫЙ ТАКТИЧЕСКИЙ АВТОМАТ (M4 / AK-12 КАРАБИН)
+        // 1. РЕАЛИСТИЧНЫЙ ТАКТИЧЕСКИЙ АВТОМАТ (КАРАБИН)
         // =====================================================================
         const rifle = new THREE.Group();
 
@@ -1525,7 +1748,7 @@
         rTrigger.rotation.x = 0.25;
         rifle.add(rTrigger);
 
-        // Детализированный коллиматорный прицел (EOTech) — центр оптики на y = 0.092
+        // Детализированный коллиматорный прицел (коллиматор) — центр оптики на y = 0.092
         const holoBase = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.018, 0.095), gunMetal);
         holoBase.position.set(0, 0.062, 0.01);
         rifle.add(holoBase);
@@ -1547,7 +1770,7 @@
         this.models.push({ group: rifle, muzzle: rifleMuzzle });
 
         // =====================================================================
-        // 2. РЕАЛИСТИЧНЫЙ ТАКТИЧЕСКИЙ ПИСТОЛЕТ (GLOCK / USP TACTICAL)
+        // 2. РЕАЛИСТИЧНЫЙ ТАКТИЧЕСКИЙ ПИСТОЛЕТ (ТАКТИЧЕСКИЙ)
         // =====================================================================
         const pistol = new THREE.Group();
 
@@ -1782,7 +2005,7 @@
         this.models.push({ group: laser, muzzle: lMuzzle });
 
         // =====================================================================
-        // 5. РЕАЛИСТИЧНАЯ РАКЕТНИЦА (CARL GUSTAF / QUAKE 3 HYBRID)
+        // 5. РЕАЛИСТИЧНАЯ РАКЕТНИЦА (ГРАНАТОМЁТ)
         // =====================================================================
         const rl = new THREE.Group();
 
@@ -2087,7 +2310,7 @@
     }
 
     // =========================================================================
-    // 7. ФИЗИЧЕСКИЙ КОНТРОЛЛЕР ИГРОКА (QUAKE 3 ARENA BUNNY-HOP)
+    // 7. ФИЗИЧЕСКИЙ КОНТРОЛЛЕР ИГРОКА (АРЕНА, НАБОР СКОРОСТИ)
     // =========================================================================
     class PlayerController {
       constructor(world, camera, worldMaterial, audio) {
@@ -2272,6 +2495,9 @@
         this.onUnlockPause = onUnlockPause;
 
         this.sensitivity = 1.0;
+        this.freeLook = false;
+        this.lockErrors = 0;
+        this.onToggleSound = null;
         this.keys = {};
         this.moveX = 0;
         this.moveY = 0;
@@ -2314,6 +2540,8 @@
           if (e.code === 'Digit3') this.weaponSwitchIndex = 2;
           if (e.code === 'Digit4') this.weaponSwitchIndex = 3;
           if (e.code === 'Digit5') this.weaponSwitchIndex = 4;
+          if (e.code === 'KeyM') this.onToggleSound?.();
+          if ((e.code === 'KeyP' || e.code === 'Escape') && !this.isMobile) this.onUnlockPause?.();
         });
         window.addEventListener('keyup', (e) => {
           this.keys[e.code] = false;
@@ -2325,14 +2553,14 @@
         }, { passive: true });
 
         window.addEventListener('mousemove', (e) => {
-          if (document.pointerLockElement !== this.canvas) return;
+          if (document.pointerLockElement !== this.canvas && !this.freeLook) return;
           const mult = 0.0022 * this.sensitivity;
           this.lookDeltaX += e.movementX * mult;
           this.lookDeltaY += e.movementY * mult;
         });
 
         window.addEventListener('mousedown', (e) => {
-          if (this.isMobile || document.pointerLockElement !== this.canvas) return;
+          if (this.isMobile || (document.pointerLockElement !== this.canvas && !this.freeLook)) return;
           if (e.button === 0) this.firing = true;
           if (e.button === 2) this.aiming = true;
         });
@@ -2342,7 +2570,16 @@
         });
         window.addEventListener('contextmenu', (e) => e.preventDefault());
 
+        document.addEventListener('pointerlockerror', () => {
+          // Если захват курсора недоступен (например, в ограниченном iframe) — переключаемся на обычный режим мыши
+          this.lockErrors++;
+          if (this.lockErrors >= 3) this.freeLook = true;
+        });
         document.addEventListener('pointerlockchange', () => {
+          if (document.pointerLockElement === this.canvas) {
+            this.lockErrors = 0;
+            this.freeLook = false;
+          }
           if (!this.isMobile && document.pointerLockElement !== this.canvas) {
             this.firing = false;
             this.aiming = false;
@@ -3135,6 +3372,8 @@
         this.wave = 1;
         this._waveTimer = null;
         this.currentMapId = 'depot';
+        this.bestScore = 0;
+        this._revived = false;
 
         this.shootableMeshes = [];
         this.staticObstacles = [];
@@ -3152,6 +3391,17 @@
       }
 
       async _init() {
+        try {
+          await this._initInner();
+        } catch (err) {
+          console.error(err);
+          window.__showFatal?.('Не удалось запустить игру', 'Не удалось запустить 3D-графику. Обновите страницу или откройте игру на другом устройстве.', true);
+        }
+      }
+
+      async _initInner() {
+        // Даём браузеру отрисовать индикатор загрузки до тяжёлой генерации текстур
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 40)));
         await this.sdk.init();
 
         this._setupRendererAndScene();
@@ -3178,6 +3428,7 @@
         });
 
         this._bindUI();
+        this.input.onToggleSound = () => this._toggleSound();
         this.sdk.onPauseCallback = () => {
           this.audio.setMuted(true);
           if (this.isRunning && !this.isGameOver) this.pauseGame();
@@ -3189,6 +3440,10 @@
         this.loadMap('depot');
         this.sdk.gameReady();
         this._animate();
+        this._loadSaved();
+        window.__gameBooted = true;
+        window.__hideFatal?.();
+        document.getElementById('loader-overlay').classList.add('hidden');
       }
 
       _setupRendererAndScene() {
@@ -3276,7 +3531,34 @@
       // =======================================================================
       // ПОСТРОЕНИЕ 5 КАРТ И ДЖАМП-ПАДОВ
       // =======================================================================
+      _disposeMapAssets() {
+        clearTimeout(this._waveTimer);
+        const disposeObj = (obj) => {
+          obj.traverse?.((o) => {
+            if (o.geometry) o.geometry.dispose();
+            const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+            for (const m of mats) {
+              if (m.map) m.map.dispose();
+              m.dispose();
+            }
+          });
+        };
+        for (const m of this.mapMeshes) disposeObj(m);
+        for (const jp of this.jumpPads) disposeObj(jp.group);
+        for (const r of this.rockets) disposeObj(r.mesh);
+        for (const p of this.dynamicProps) {
+          if (p.alive) {
+            this.scene.remove(p.mesh);
+            this.world.removeBody(p.body);
+            p.alive = false;
+          }
+          if (p.mesh.geometry) p.mesh.geometry.dispose();
+        }
+        if (this.scene.environment) this.scene.environment.dispose();
+      }
+
       _clearCurrentMap() {
+        this._disposeMapAssets();
         for (const m of this.mapMeshes) this.scene.remove(m);
         for (const b of this.mapBodies) this.world.removeBody(b);
         for (const l of this.mapLights) this.scene.remove(l);
@@ -3448,6 +3730,7 @@
         this.wave = 1;
         this.isGameOver = false;
         this.weapon.reset();
+        this._revived = false;
 
         const mapNames = {
           depot: 'Сортировочная',
@@ -3928,7 +4211,7 @@
       }
 
       // =======================================================================
-      // РАКЕТЫ (QUAKE 3 ARENA ROCKET LAUNCHER + ROCKET JUMP)
+      // РАКЕТЫ (РАКЕТЫ + ROCKET JUMP)
       // =======================================================================
       _spawnRocket(pos, dir, weaponCfg) {
         const mesh = new THREE.Mesh(
@@ -4217,13 +4500,31 @@
             btn.classList.add('selected');
             const newMap = btn.dataset.map;
             if (newMap !== this.currentMapId) {
-              this.loadMap(newMap);
-              document.getElementById('btn-play').textContent = 'ИГРАТЬ';
+              this._saveBest();
+              this.isRunning = false;
+              document.getElementById('hud').style.display = 'none';
+              this._setMenuMode('start');
+              this._withLoader(() => this.loadMap(newMap));
             }
           });
         });
 
         btnPlay.addEventListener('click', () => this.resumeGame());
+
+        const soundHandler = () => this._toggleSound();
+        document.getElementById('btn-sound').addEventListener('click', soundHandler);
+        document.getElementById('sound-btn').addEventListener('click', soundHandler);
+        document.getElementById('btn-pause-restart').addEventListener('click', () => this._restartGame());
+        document.getElementById('btn-to-menu').addEventListener('click', () => this._toMainMenu());
+        document.getElementById('btn-gameover-menu').addEventListener('click', () => this._toMainMenu());
+        document.getElementById('btn-revive').addEventListener('click', () => this._reviveWithAd());
+        document.getElementById('btn-share').addEventListener('click', () => this.sdk.share());
+        this.canvas.addEventListener('mousedown', () => {
+          if (!this.input.isMobile && this.isRunning && !this.isPaused && !this.isGameOver &&
+              document.pointerLockElement !== this.canvas && !this.input.freeLook) {
+            this._requestLock();
+          }
+        });
         btnMobilePause.addEventListener('click', () => this.pauseGame());
 
         btnRestart.addEventListener('click', () => {
@@ -4239,20 +4540,125 @@
         this.isPaused = false;
         document.getElementById('menu-overlay').classList.add('hidden');
         document.getElementById('hud').style.display = 'block';
+        this._requestLock();
 
         if (!this.input.isMobile) {
-          try {
-            const p = this.canvas.requestPointerLock?.();
-            if (p && typeof p.catch === 'function') p.catch(() => {});
-          } catch (e) {}
+          clearTimeout(this._lockHintTimer);
+          this._lockHintTimer = setTimeout(() => {
+            if (this.isRunning && !this.isPaused && document.pointerLockElement !== this.canvas && !this.input.freeLook) {
+              this._showToast('Кликните по экрану для управления мышью');
+            }
+          }, 500);
         }
       }
 
-      pauseGame() {
+      _requestLock() {
+        if (this.input.isMobile) return;
+        try {
+          const p = this.canvas.requestPointerLock?.();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch (e) {}
+      }
+
+      _withLoader(fn) {
+        const el = document.getElementById('loader-overlay');
+        el.classList.remove('hidden');
+        setTimeout(() => {
+          try { fn(); } finally { el.classList.add('hidden'); }
+        }, 60);
+      }
+
+      _setMenuMode(mode) {
+        const pause = mode === 'pause';
+        document.getElementById('menu-title').textContent = pause ? 'ПАУЗА' : 'VANGUARD ARENA';
+        document.getElementById('btn-play').textContent = pause ? 'ПРОДОЛЖИТЬ' : 'ИГРАТЬ';
+        document.getElementById('pause-extra').classList.toggle('hidden', !pause);
+      }
+
+      _toMainMenu() {
+        clearTimeout(this._waveTimer);
+        this._saveBest();
+        if (document.pointerLockElement) document.exitPointerLock?.();
+        document.getElementById('gameover-overlay').classList.add('hidden');
+        this.isRunning = false;
         this.isPaused = true;
-        document.getElementById('menu-title').textContent = 'ПАУЗА';
-        document.getElementById('btn-play').textContent = 'ПРОДОЛЖИТЬ';
+        document.getElementById('hud').style.display = 'none';
+        this._setMenuMode('start');
         document.getElementById('menu-overlay').classList.remove('hidden');
+        this._withLoader(() => this.loadMap(this.currentMapId));
+      }
+
+      _updateSoundUI() {
+        const muted = this.audio.userMuted;
+        const b = document.getElementById('btn-sound');
+        if (b) b.textContent = muted ? 'ВЫКЛ' : 'ВКЛ';
+        const s = document.getElementById('sound-btn');
+        if (s) s.textContent = muted ? '🔇' : '🔊';
+      }
+
+      _toggleSound() {
+        this.audio.setUserMuted(!this.audio.userMuted);
+        this._updateSoundUI();
+        this._showToast(this.audio.userMuted ? 'ЗВУК ВЫКЛЮЧЕН' : 'ЗВУК ВКЛЮЧЕН');
+        this.sdk.storageSet('va_muted', this.audio.userMuted ? '1' : '0');
+      }
+
+      async _loadSaved() {
+        try {
+          const best = await this.sdk.storageGet('va_best');
+          this.bestScore = Math.max(this.bestScore, parseInt(best, 10) || 0);
+          const muted = await this.sdk.storageGet('va_muted');
+          if (muted === '1') this.audio.setUserMuted(true);
+        } catch (e) {}
+        this._updateBestLine();
+        this._updateSoundUI();
+      }
+
+      _updateBestLine() {
+        const el = document.getElementById('best-line');
+        if (el) el.textContent = this.bestScore > 0 ? `Рекорд: ${this.bestScore}` : '';
+      }
+
+      _saveBest() {
+        if (this.score > this.bestScore) {
+          this.bestScore = this.score;
+          this.sdk.storageSet('va_best', this.bestScore);
+          this._updateBestLine();
+        }
+      }
+
+      async _reviveWithAd() {
+        const btn = document.getElementById('btn-revive');
+        const note = document.getElementById('gameover-note');
+        btn.disabled = true;
+        note.textContent = '';
+        const ok = await this.sdk.showRewardedAdv();
+        btn.disabled = false;
+        if (!ok) {
+          note.textContent = 'Реклама сейчас недоступна. Попробуйте позже.';
+          return;
+        }
+        this._revived = true;
+        this.isGameOver = false;
+        this.player.reset();
+        this.player.hp = 60;
+        this.weapon.addWaveAmmo();
+        btn.classList.add('hidden');
+        document.getElementById('gameover-overlay').classList.add('hidden');
+        if (this.enemyManager.aliveCount() === 0) {
+          this.enemyManager.spawnWave(this.wave, this.shootableMeshes, this.player.body.position);
+        }
+        this._updateHUD();
+        this.resumeGame();
+      }
+
+      pauseGame() {
+        if (this.isGameOver) return;
+        this.isPaused = true;
+        this._saveBest();
+        this._setMenuMode('pause');
+        document.getElementById('menu-overlay').classList.remove('hidden');
+        if (document.pointerLockElement) document.exitPointerLock?.();
       }
 
       _triggerGameOver() {
@@ -4262,7 +4668,17 @@
         if (!this.input.isMobile && document.pointerLockElement) {
           document.exitPointerLock?.();
         }
-        document.getElementById('gameover-stats').textContent = `Счет: ${this.score}  |  Волна: ${this.wave}`;
+        this._saveBest();
+        document.getElementById('gameover-stats').textContent = `Счет: ${this.score}  |  Волна: ${this.wave}  |  Рекорд: ${this.bestScore}`;
+        document.getElementById('gameover-note').textContent = '';
+        const reviveBtn = document.getElementById('btn-revive');
+        reviveBtn.classList.add('hidden');
+        if (!this._revived) {
+          this.sdk.canShowRewarded().then((ok) => {
+            if (ok && this.isGameOver) reviveBtn.classList.remove('hidden');
+          });
+        }
+        document.getElementById('btn-share').classList.toggle('hidden', !this.sdk.isVK);
         document.getElementById('gameover-overlay').classList.remove('hidden');
       }
 
