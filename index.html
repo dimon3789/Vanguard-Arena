@@ -4,16 +4,32 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>VANGUARD ARENA — 3D FPS</title>
+  <!-- Встроенная инициализация VK Bridge без внешнего CDN -->
+<script>
+  window.__gameBooted = false;
+  (function () {
+    if (!window.vkBridge) {
+      var listeners = [];
+      window.addEventListener('message', function (e) {
+        var d = e.data;
+        if (d && typeof d === 'object' && d.type) {
+          listeners.forEach(function (fn) { try { fn({ detail: d }); } catch (_) {} });
+        }
+      });
+      window.vkBridge = {
+        isEmbedded: function () { return window.parent !== window; },
+        subscribe: function (fn) { listeners.push(fn); },
+        send: function (method, params) {
+          try {
+            window.parent.postMessage({ handler: method, params: params || {}, type: 'vk-connect' }, '*');
+          } catch (_) {}
+          return Promise.resolve({ result: false, keys: [] });
+        }
+      };
+    }
+    try { window.vkBridge.send('VKWebAppInit').catch(function () {}); } catch (e) {}
+  })();
 
-  <!-- VK Bridge SDK -->
-  <script src="https://cdn.jsdelivr.net/npm/@vkontakte/vk-bridge@2/dist/browser.min.js"></script>
-  <script>
-    window.__gameBooted = false;
-    try {
-      if (window.vkBridge) {
-        window.vkBridge.send('VKWebAppInit').catch(function () {});
-      }
-    } catch (e) {}
 
     // Заглушка с описанием ошибки (требования VK: корректная обработка ошибок загрузки и неподдерживаемых устройств)
     window.__showFatal = function (title, text, canReload) {
@@ -61,17 +77,16 @@
     })();
   </script>
 
-  <!-- Import Map для Three.js и Cannon-es -->
+    <!-- Локальный Import Map для Three.js и Cannon-es -->
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+        "three": "./libs/three.module.js",
+        "three/addons/": "./libs/addons/",
+        "cannon-es": "./libs/cannon-es.js"
       }
     }
   </script>
-
   <style>
     * {
       box-sizing: border-box;
